@@ -235,8 +235,6 @@ public class tivopush extends baseTask implements Serializable {
       if (config.push_date_today)
          item.recordedNow();
       while (true) {
-         // Not while holding the lock: a recording can take hours, and other TiVos are free
-         waitForRecordings();
          status = "waiting for another copy";
          while (ONE_AT_A_TIME.isLocked()) {
             turn = Turn.FREE;
@@ -248,8 +246,8 @@ public class tivopush extends baseTask implements Serializable {
          try {
             if (killed)
                throw new InterruptedException();
-            if (send(item))
-               return;
+            send(item);
+            return;
          } finally {
             ONE_AT_A_TIME.unlock();
          }
@@ -328,8 +326,7 @@ public class tivopush extends baseTask implements Serializable {
       plan.setDuration(seconds, source.length());
    }
 
-   // False if a recording has started in the meantime
-   private boolean send(PushItem item) throws Exception {
+   private void send(PushItem item) throws Exception {
       status = "contacting " + job.tivoName;
       Remote r = new Remote(job.tivoName);
       remote = r;
@@ -339,8 +336,6 @@ public class tivopush extends baseTask implements Serializable {
       try {
          if (! r.success)
             throw new IOException("no RPC connection to the TiVo");
-         if (isRecording(r))
-            return false;
          s = new PushServer(item, InetAddress.getByName(Remote.getIPForTivo(job.tivoName)));
          server = s;
          s.start();
@@ -364,7 +359,6 @@ public class tivopush extends baseTask implements Serializable {
             throw new IOException("the TiVo refused it: " + reason(reply));
          follow(s, item, recordingId);
          complete = true;
-         return true;
       } finally {
          r = remote;   // follow can have made a new one
          remote = null;
@@ -408,39 +402,6 @@ public class tivopush extends baseTask implements Serializable {
       if (reason.equals("sourceNotFound"))
          return "it cannot find kmttg on the network. Check that the firewall lets Java accept connections.";
       return reason.isEmpty() ? reply.toString() : reason;
-   }
-
-   private void waitForRecordings() throws Exception {
-      status = "contacting " + job.tivoName;
-      Remote r = new Remote(job.tivoName);
-      remote = r;
-      try {
-         if (killed)
-            throw new InterruptedException();
-         if (! r.success)
-            throw new IOException("no RPC connection to the TiVo");
-         for (boolean told = false; isRecording(r); told = true) {
-            if (! told)
-               log.warn("'" + job.tivoName + "' is recording: the copy starts when that is done");
-            status = "waiting for a recording to end";
-            turn = Turn.FREE;
-            Thread.sleep(60000);
-         }
-      } finally {
-         remote = null;
-         r.disconnect();
-      }
-   }
-
-   private static boolean isRecording(Remote r) throws Exception {
-      JSONObject json = new JSONObject();
-      json.put("bodyId", r.bodyId_get());
-      json.put("state", new JSONArray("[\"inProgress\"]"));
-      json.put("levelOfDetail", "low");
-      JSONObject reply = r.Command("recordingSearch", json);
-      if (reply == null)
-         throw new IOException("the TiVo does not say whether it is recording");
-      return reply.has("recording");
    }
 
    private void follow(PushServer s, PushItem item, String recordingId) throws Exception {
