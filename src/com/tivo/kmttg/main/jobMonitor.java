@@ -28,6 +28,7 @@ import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Hashtable;
+import java.util.List;
 import java.util.Stack;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -170,6 +171,7 @@ public class jobMonitor {
       int VideoRedoJobs = 0;
       int totalDownloads = 0;
       int atomicJobs = 0;
+      giveTurns(running);
       Hashtable<String,Integer> tivoDownload = new Hashtable<String,Integer>();
       for (int i=0; i<running.size(); i++) {
          job = running.get(i);
@@ -180,6 +182,8 @@ public class jobMonitor {
          if (isVideoRedoJob(job))
         	 VideoRedoJobs++;
          if ( oneJobAtATime(job.type) ) {
+            if ( ! needsTivo(job) )
+               continue;
             if ( ! tivoDownload.containsKey(job.tivoName) ) {
                tivoDownload.put(job.tivoName, 0);
             }
@@ -323,6 +327,27 @@ public class jobMonitor {
              type.equals("metadataTivo") ||
              type.equals("push") ||
              type.equals("tivopush");
+   }
+
+   // False for a push that only waits, which leaves its TiVo to other jobs
+   static boolean needsTivo(jobData job) {
+      return oneJobAtATime(job.type) && ! (job.process instanceof tivopush && ! ((tivopush)job.process).needsTivo());
+   }
+
+   // Let pushes that are done waiting go on, if nothing else uses their TiVo
+   static void giveTurns(List<jobData> running) {
+      for (jobData job : running) {
+         if ( ! (job.process instanceof tivopush) || ! ((tivopush)job.process).wantsTurn() )
+            continue;
+         boolean busy = false;
+         for (jobData other : running) {
+            boolean waits = other.process instanceof tivopush && ((tivopush)other.process).wantsTurn();
+            if (other != job && ! waits && needsTivo(other) && job.tivoName.equals(other.tivoName))
+               busy = true;
+         }
+         if (! busy)
+            ((tivopush)job.process).giveTurn();
+      }
    }
 
    // Determine if there are jobs in same family to run before this one

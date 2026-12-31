@@ -27,6 +27,7 @@ import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 
 import com.tivo.kmttg.JSON.JSONArray;
 import com.tivo.kmttg.JSON.JSONException;
@@ -55,7 +56,14 @@ import com.tivo.kmttg.util.log;
 public class tivopush extends baseTask implements Serializable {
    private static final long serialVersionUID = 1L;
    // The server needs a fixed port, so two pushes at once would be in each other's way
-   private static final Object ONE_AT_A_TIME = new Object();
+   private static final ReentrantLock ONE_AT_A_TIME = new ReentrantLock();   // kmttg makes one copy at a time
+   /**
+    * Whether this job has the TiVo for itself, as only one transfer at a time is
+    * allowed. It starts with it, but leaves it to downloads while it only waits.
+    * WANTED keeps new ones from starting, until the last one is done.
+    */
+   enum Turn { HELD, FREE, WANTED }
+   volatile Turn turn = Turn.HELD;
    private static final int FIND_SECONDS = 10;    // for the TiVo to notice us
    private static final int ANSWER_SECONDS = 300; // it needs 2 minutes if it cannot reach port 2191
    private static final int IDLE_SECONDS = 180;   // it retries a broken copy every 30 s or so
@@ -230,13 +238,46 @@ public class tivopush extends baseTask implements Serializable {
          // Not while holding the lock: a recording can take hours, and other TiVos are free
          waitForRecordings();
          status = "waiting for another copy";
-         synchronized (ONE_AT_A_TIME) {
+         while (ONE_AT_A_TIME.isLocked()) {
+            turn = Turn.FREE;
+            Thread.sleep(500);
+         }
+         takeTurn();
+         if (! ONE_AT_A_TIME.tryLock())
+            continue;
+         try {
             if (killed)
                throw new InterruptedException();
             if (send(item))
                return;
+         } finally {
+            ONE_AT_A_TIME.unlock();
          }
       }
+   }
+
+   private void takeTurn() throws InterruptedException {
+      if (turn == Turn.HELD)
+         return;
+      status = "waiting for a download from this TiVo";
+      turn = Turn.WANTED;
+      while (turn != Turn.HELD)
+         Thread.sleep(200);
+   }
+
+   /** False while it only waits, so a download from the same TiVo can run. */
+   public boolean needsTivo() {
+      return turn != Turn.FREE;
+   }
+
+   /** True if it can go on once nothing else uses the TiVo. */
+   public boolean wantsTurn() {
+      return turn == Turn.WANTED;
+   }
+
+   /** Only for jobMonitor, which also starts the downloads: that way they cannot get in between. */
+   public void giveTurn() {
+      turn = Turn.HELD;
    }
 
    private MediaPlan examine(File source) throws Exception {
@@ -382,6 +423,7 @@ public class tivopush extends baseTask implements Serializable {
             if (! told)
                log.warn("'" + job.tivoName + "' is recording: the copy starts when that is done");
             status = "waiting for a recording to end";
+            turn = Turn.FREE;
             Thread.sleep(60000);
          }
       } finally {
