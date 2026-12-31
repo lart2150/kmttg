@@ -2374,6 +2374,13 @@ public class gui {
          text += "Change <b>Files of Type</b> to <b>All Files</b> in File browser to see all file types.<br>";
          text += "NOTE: There must be accompanying pyTivo metadata .txt file for this command to work.";
       }
+      else if (component.equals("push_to_tivo")) {
+         text =  "<b>Push to TiVo...</b><br>";
+         text += "Copy the video files selected in table below to a series 4 or later TiVo, where they show up<br>";
+         text += "in My Shows with the other episodes of the series. The show is found with the pyTivo metadata<br>";
+         text += ".txt file next to the video if there is one, otherwise by searching for the file name.<br>";
+         text += "Video and audio that a TiVo cannot play are converted. The settings are in the <b>Push to TiVo</b> tab of the configuration.";
+      }
       else if (component.equals("partiallyViewed")) {
          text = "<b>Partially Viewed</b><br>";
          text += "If enabled then only shows that have been partially watched will be obtained on Refresh.<br>";

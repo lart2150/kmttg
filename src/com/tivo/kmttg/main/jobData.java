@@ -36,6 +36,8 @@ import com.tivo.kmttg.gui.table.spTable;
 import com.tivo.kmttg.gui.table.streamTable;
 import com.tivo.kmttg.gui.table.thumbsTable;
 import com.tivo.kmttg.gui.table.todoTable;
+import com.tivo.kmttg.push.Encoder;
+import com.tivo.kmttg.push.VideoInfo;
 import com.tivo.kmttg.task.NowPlaying;
 import com.tivo.kmttg.task.adcut;
 import com.tivo.kmttg.task.adscan;
@@ -65,6 +67,7 @@ import com.tivo.kmttg.task.skipfetch;
 import com.tivo.kmttg.task.slingbox;
 import com.tivo.kmttg.task.tdownload_decrypt;
 import com.tivo.kmttg.task.tivolibre;
+import com.tivo.kmttg.task.tivopush;
 import com.tivo.kmttg.task.vrdencode;
 import com.tivo.kmttg.task.vrdreview;
 import com.tivo.kmttg.util.backgroundProcess;
@@ -168,6 +171,12 @@ public class jobData implements Serializable, Cloneable {
    public String offerId = null;
    public Boolean autoskip = false;
    public Boolean exportSkip = false;
+
+   // tivopush related
+   public VideoInfo pushInfo = null;
+   public Boolean pushKeepHevc = false;
+   public Encoder pushEncoder = Encoder.X264;
+   public int pushQuality = Encoder.DEFAULT_QUALITY;
 
    // pyTivo push related
    //public String pyTivo_tivo = null;
@@ -282,6 +291,7 @@ public class jobData implements Serializable, Cloneable {
          "atomic",
          "custom",
          //"push",
+         "tivopush",
          "slingbox"
       };
    }
@@ -342,6 +352,8 @@ public class jobData implements Serializable, Cloneable {
          job.process = new ffcut(job);
       //if (job.type.equals("push"))
       //   job.process = new push(job);
+      if (job.type.equals("tivopush"))
+         job.process = new tivopush(job);
       if (job.type.equals("qsfix"))
          job.process = new qsfix(job);
       if (job.type.equals("remote"))
@@ -478,6 +490,9 @@ public class jobData implements Serializable, Cloneable {
       }
       else if (type.equals("atomic")) {
          file = encodeFile;
+      }
+      else if (type.equals("tivopush")) {
+         file = videoFile;
       }
       //else if (type.equals("push")) {
       //   file = videoFile;

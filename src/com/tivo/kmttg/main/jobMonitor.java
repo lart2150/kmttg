@@ -321,7 +321,8 @@ public class jobMonitor {
              type.equals("metadata") ||
              type.equals("javametadata") ||
              type.equals("metadataTivo") ||
-             type.equals("push");
+             type.equals("push") ||
+             type.equals("tivopush");
    }
 
    // Determine if there are jobs in same family to run before this one
@@ -462,6 +463,8 @@ public class jobMonitor {
       // since source will be different in that case
       for (int i=0; i<JOBS.size(); ++i) {
          if (job.type.equals(JOBS.get(i).type)) {
+            // A push has no output file: the same video can go to several TiVos
+            if (job.type.equals("tivopush") && ! job.tivoName.equals(JOBS.get(i).tivoName)) continue;
             if (job.getOutputFile().equals(JOBS.get(i).getOutputFile())) return;
          }
       }      
@@ -607,7 +610,7 @@ public class jobMonitor {
             if(JOBS.get(i).source.equals(sourceFile)) {
                if (JOBS.get(i).type.equals(job.type)) {
                   // Identical job => do not run this job (with a few exceptions)
-                  String[] exceptions = {"push","metadata","javametadata","metadataTivo","atomic"};
+                  String[] exceptions = {"push","tivopush","metadata","javametadata","metadataTivo","atomic"};
                   Boolean OK = false;
                   for (String ex : exceptions)
                      if (job.type.equals(ex))
@@ -1736,7 +1739,7 @@ public class jobMonitor {
       // trip per recording and nothing else, so holding the single MaxJobs slot for the many
       // minutes a first run takes would stall every queued decrypt, encode and remux.
       String[] a = {"atomic", "autotune", "javametadata", "metadata", "push", "remote",
-            "skipfetch", "slingbox"};
+            "skipfetch", "slingbox", "tivopush"};
       for (int i=0; i<a.length; ++i) {
          if (job.type.equals(a[i]))
             active = false;
