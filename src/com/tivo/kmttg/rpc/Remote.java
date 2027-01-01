@@ -341,6 +341,33 @@ public class Remote{
             : s.RpcRequest(type, monitor, data, version);
    }
    
+   /**
+    * Issue a native RPC call and wait as long as it takes, up to timeout seconds.
+    * Unlike {@link #Command} this also returns error replies, so the caller can
+    * tell why the TiVo refused. Not for away mode.
+    * @return the reply, or null if none came
+    */
+   public JSONObject commandWithErrors(String type, JSONObject json, int timeout) {
+      String req = RpcRequest(type, false, json);
+      if (req == null)
+         return null;
+      if (ws != null)
+         return ws.sendRequestAndWaitForResponse(req, schemaVersion == null, timeout*1000);
+      try {
+         s.setSoTimeout(timeout*1000);
+         return s.Request(req, schemaVersion == null);
+      } catch (java.net.SocketException e) {
+         error("rpc " + type + " error - " + e.getMessage());
+         return null;
+      } finally {
+         try {
+            s.setSoTimeout(TiVoRPC.timeout*1000);
+         } catch (java.net.SocketException e) {
+            // Disconnected
+         }
+      }
+   }
+
    // RPC command set
    // NOTE: By convention upper case commands are ones for which I have
    // wrappers in place, lower case are native RPC calls

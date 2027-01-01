@@ -38,6 +38,8 @@ import java.util.Set;
 import java.util.Stack;
 
 import com.tivo.kmttg.JSON.JSONObject;
+import com.tivo.kmttg.push.Compatibility;
+import com.tivo.kmttg.push.Encoder;
 import com.tivo.kmttg.rpc.GetDomainToken;
 import com.tivo.kmttg.rpc.Remote;
 import com.tivo.kmttg.util.*;
@@ -254,6 +256,12 @@ public class config {
    public static String autoskip_chan_on = "1";
    public static Hashtable<String,Boolean> autoskip_ServiceItems = new Hashtable<String,Boolean>();
    public static Boolean visualDetect_running = false;
+   
+   // Push to TiVo: how to convert video that needs it
+   public static Compatibility push_compatibility = Compatibility.MINI;
+   public static Encoder push_encoder = Encoder.X264;
+   public static int push_quality = Encoder.DEFAULT_QUALITY;
+   public static boolean push_date_today = false;   // recording date of a pushed show, or else its air date
    
    public static Stack<String> parse() {
       debug.print("");
@@ -1307,6 +1315,18 @@ public class config {
                if (key.equals("autoskip_batch_standby")) {
                   autoskip_batch_standby = Integer.parseInt(string.removeLeadingTrailingSpaces(line));
                }
+               if (key.equals("push_compatibility")) {
+                  push_compatibility = Compatibility.of(string.removeLeadingTrailingSpaces(line));
+               }
+               if (key.equals("push_encoder")) {
+                  push_encoder = Encoder.of(string.removeLeadingTrailingSpaces(line));
+               }
+               if (key.equals("push_quality")) {
+                  push_quality = Integer.parseInt(string.removeLeadingTrailingSpaces(line));
+               }
+               if (key.equals("push_date_today")) {
+                  push_date_today = string.removeLeadingTrailingSpaces(line).equals("1");
+               }
                if (key.equals("autoskip_indicate_skip")) {
                   autoskip_indicate_skip = Integer.parseInt(string.removeLeadingTrailingSpaces(line));
                }
@@ -1629,6 +1649,14 @@ public class config {
          ofp.write("<autoskip_batch_standby>\n" + autoskip_batch_standby + "\n\n");
          
          ofp.write("<autoskip_indicate_skip>\n" + autoskip_indicate_skip + "\n\n");
+         
+         ofp.write("<push_compatibility>\n" + push_compatibility.name() + "\n\n");
+
+         ofp.write("<push_encoder>\n" + push_encoder.name() + "\n\n");
+         
+         ofp.write("<push_quality>\n" + push_quality + "\n\n");
+         
+         ofp.write("<push_date_today>\n" + (push_date_today ? 1 : 0) + "\n\n");
          
          ofp.write("<autoskip_chan_off>\n" + autoskip_chan_off + "\n\n");
          

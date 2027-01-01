@@ -58,7 +58,7 @@ public class TiVoRPC {
     * default read timeout in seconds.
     * @see #setSoTimeout(int)
     */
-   private static final int timeout = 120;
+   static final int timeout = 120;
    
    private Boolean success = true;
    
@@ -202,7 +202,7 @@ public class TiVoRPC {
             lanHeaders(bodyId, session_id);
          data.put("type", type);
 
-         String body = data.toString();
+         String body = escapeNonAscii(data.toString());
          String start_line = String.format("MRPC/2 %d %d", headers.length()+2, body.length());
          return start_line + eol + headers + eol + body + "\n";
       } catch (Exception e) {
@@ -224,6 +224,21 @@ public class TiVoRPC {
    static int newSessionId() {
       //TODO this is going to produce the exact same session_id in every instance.  Should seed Random with e.g. the current time.
       return new Random(0x27dc20).nextInt();
+   }
+
+   // The start line gives the body length in bytes, which is only its length in
+   // characters if it is all ASCII. Otherwise the TiVo stops reading too early
+   // and the connection is out of step from then on.
+   static String escapeNonAscii(String json) {
+      StringBuilder b = new StringBuilder(json.length());
+      for (int i=0; i<json.length(); ++i) {
+         char c = json.charAt(i);
+         if (c < 128)
+            b.append(c);
+         else
+            b.append(String.format("\\u%04x", (int)c));
+      }
+      return b.toString();
    }
 
    public void disconnect() {

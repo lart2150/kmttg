@@ -136,6 +136,7 @@ public class configMain {
    private static JCheckBox autoskip_prune = null;
    private static JCheckBox autoskip_batch_standby = null;
    private static JCheckBox autoskip_indicate_skip = null;
+   private static pushSettings push = null;
    private static JCheckBox autoskip_jumpToEnd = null;
    private static JCheckBox combine_download_decrypt = null;
    private static JCheckBox single_download = null;
@@ -222,6 +223,7 @@ public class configMain {
 
       // Update component settings to current configuration
       read();
+      checkPush();
 
       // Clear out any error highlights
       clearTextFieldErrors();
@@ -1051,6 +1053,9 @@ public class configMain {
 
       // autoskip_batch_standby
       autoskip_batch_standby.setSelected(config.autoskip_batch_standby == 1);
+
+      // Push to TiVo
+      push.load();
 
       // autoskip_indicate_skip
       autoskip_indicate_skip.setSelected(config.autoskip_indicate_skip == 1);
@@ -2055,6 +2060,9 @@ public class configMain {
          config.autoskip_batch_standby = 1;
       else
          config.autoskip_batch_standby = 0;
+
+      // Push to TiVo
+      push.save();
 
       // autoskip_indicate_skip
       if (autoskip_indicate_skip.isSelected())
@@ -3704,6 +3712,10 @@ public class configMain {
       //addTabPane("pyTivo", pyTivo_panel);
       addTabPane("Autotune", autotune_panel);
       addTabPane("AutoSkip", autoskip_panel);
+      push = new pushSettings();
+      addTabPane("Push to TiVo", push);
+      // Only then, as it takes some seconds and uses the graphics hardware
+      tabbed_panel.addChangeListener(e -> checkPush());
 
       // Main panel. The tabs take whatever height is left over so that the OK
       // and CANCEL buttons keep theirs even when the dialog is capped at the
@@ -3728,6 +3740,11 @@ public class configMain {
       fit();
       dialog.setLocationRelativeTo(frame);
   }
+
+   private static void checkPush() {
+      if (containsComponent(tabbed_panel.getSelectedComponent(), push))
+         push.check(string.removeLeadingTrailingSpaces(ffmpeg.getText()));
+   }
 
    // Add a new tab pane. The settings scroll inside the tab rather than being
    // cut off when they do not all fit - the tab strip and the OK button sit

@@ -227,7 +227,12 @@ public abstract class WebSocketRPC extends WebSocketClient {
    // mayFallBack is false for a request sent at a version the caller chose: its refusal is
    // answered as it is, and falls nothing back.
    public JSONObject sendRequestAndWaitForResponse(String request, boolean mayFallBack) {
-      String response = sendRequestAndWaitForBody(request, mayFallBack);
+      return sendRequestAndWaitForResponse(request, mayFallBack, RESPONSE_TIMEOUT);
+   }
+
+   // timeout in milliseconds, for a request that can take longer than most
+   public JSONObject sendRequestAndWaitForResponse(String request, boolean mayFallBack, int timeout) {
+      String response = sendRequestAndWaitForBody(request, mayFallBack, timeout);
       if (response == null)
          return null;
       try {
@@ -244,6 +249,10 @@ public abstract class WebSocketRPC extends WebSocketClient {
    }
 
    public String sendRequestAndWaitForBody(String request, boolean mayFallBack) {
+      return sendRequestAndWaitForBody(request, mayFallBack, RESPONSE_TIMEOUT);
+   }
+
+   private String sendRequestAndWaitForBody(String request, boolean mayFallBack, int timeout) {
       Integer rpcId = rpcIdOf(request.split("\r\n\r\n", 2)[0]);
       try {
          if (! this.waitForReady()) {
@@ -252,7 +261,7 @@ public abstract class WebSocketRPC extends WebSocketClient {
          }
          sending(rpcId);
          debug.print(request);
-         String response = exchange(request, RESPONSE_TIMEOUT);
+         String response = exchange(request, timeout);
          debug.print(response);
          if (response != null)
             response = answer(request, response, mayFallBack);
@@ -300,7 +309,7 @@ public abstract class WebSocketRPC extends WebSocketClient {
 
          data.put("type", type);
 
-         String body = data.toString();
+         String body = TiVoRPC.escapeNonAscii(data.toString());
          String start_line = String.format("MRPC/2 %d %d", headers.length()+2, body.length());
          return start_line + eol + headers + eol + body;
       } catch (Exception e) {

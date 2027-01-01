@@ -91,6 +91,16 @@ public class TiVoRPCLocalWSTest {
    }
 
    @Test
+   void theBodyLengthIsInBytesWithAccentsToo() throws Exception {
+      Box box = new Box(false);
+      JSONObject data = new JSONObject();
+      data.put("keyword", "Cr\u00eape");
+      String req = box.RpcRequest("collectionSearch", false, data), body = req.split("\r\n\r\n", 2)[1];
+      assertEquals(body.getBytes(StandardCharsets.UTF_8).length, Integer.parseInt(req.split("\r\n")[0].split(" ")[2]));
+      assertEquals("Cr\u00eape", new JSONObject(body).getString("keyword"));
+   }
+
+   @Test
    void aRefusalAt17FallsBackTo14AndStaysThere() throws Exception {
       Box box = new Box(false, UNSUPPORTED, "{\"type\":\"success\"}", "{\"type\":\"success\"}");
       JSONObject r = box.sendRequestAndWaitForResponse(box.RpcRequest("channelSearch", false, new JSONObject()));
@@ -226,6 +236,8 @@ public class TiVoRPCLocalWSTest {
                // Local, so an error is null with the TiVo's words kept - not away mode's result
                assertNull(r.Command("noSuchRequest", new JSONObject()));
                assertEquals("no such thing", r.getLastError().getString("text"));
+               // What a push sends: it has to see why the TiVo refused
+               assertEquals("no such thing", r.commandWithErrors("recordingTransfer", new JSONObject(), 5).getString("text"));
             } finally {
                r.disconnect();
             }

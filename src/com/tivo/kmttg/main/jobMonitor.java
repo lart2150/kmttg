@@ -26,8 +26,10 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.Hashtable;
+import java.util.List;
 import java.util.Stack;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -170,6 +172,7 @@ public class jobMonitor {
       int VideoRedoJobs = 0;
       int totalDownloads = 0;
       int atomicJobs = 0;
+      giveTurns(running);
       Hashtable<String,Integer> tivoDownload = new Hashtable<String,Integer>();
       for (int i=0; i<running.size(); i++) {
          job = running.get(i);
@@ -180,6 +183,8 @@ public class jobMonitor {
          if (isVideoRedoJob(job))
         	 VideoRedoJobs++;
          if ( oneJobAtATime(job.type) ) {
+            if ( ! needsTivo(job) )
+               continue;
             if ( ! tivoDownload.containsKey(job.tivoName) ) {
                tivoDownload.put(job.tivoName, 0);
             }
@@ -321,7 +326,29 @@ public class jobMonitor {
              type.equals("metadata") ||
              type.equals("javametadata") ||
              type.equals("metadataTivo") ||
-             type.equals("push");
+             type.equals("push") ||
+             type.equals("tivopush");
+   }
+
+   // False for a push that only waits, which leaves its TiVo to other jobs
+   static boolean needsTivo(jobData job) {
+      return oneJobAtATime(job.type) && ! (job.process instanceof tivopush && ! ((tivopush)job.process).needsTivo());
+   }
+
+   // Let pushes that are done waiting go on, if nothing else uses their TiVo
+   static void giveTurns(List<jobData> running) {
+      for (jobData job : running) {
+         if ( ! (job.process instanceof tivopush) || ! ((tivopush)job.process).wantsTurn() )
+            continue;
+         boolean busy = false;
+         for (jobData other : running) {
+            boolean waits = other.process instanceof tivopush && ((tivopush)other.process).wantsTurn();
+            if (other != job && ! waits && needsTivo(other) && job.tivoName.equals(other.tivoName))
+               busy = true;
+         }
+         if (! busy)
+            ((tivopush)job.process).giveTurn();
+      }
    }
 
    // Determine if there are jobs in same family to run before this one
@@ -462,6 +489,8 @@ public class jobMonitor {
       // since source will be different in that case
       for (int i=0; i<JOBS.size(); ++i) {
          if (job.type.equals(JOBS.get(i).type)) {
+            // A push has no output file: the same video can go to several TiVos
+            if (job.type.equals("tivopush") && ! job.tivoName.equals(JOBS.get(i).tivoName)) continue;
             if (job.getOutputFile().equals(JOBS.get(i).getOutputFile())) return;
          }
       }      
@@ -607,7 +636,7 @@ public class jobMonitor {
             if(JOBS.get(i).source.equals(sourceFile)) {
                if (JOBS.get(i).type.equals(job.type)) {
                   // Identical job => do not run this job (with a few exceptions)
-                  String[] exceptions = {"push","metadata","javametadata","metadataTivo","atomic"};
+                  String[] exceptions = {"push","tivopush","metadata","javametadata","metadataTivo","atomic"};
                   Boolean OK = false;
                   for (String ex : exceptions)
                      if (job.type.equals(ex))
@@ -1721,8 +1750,10 @@ public class jobMonitor {
    
    // Kill all running jobs - called on program exit
    public static void killRunning() {
-      for (int i=0; i<JOBS.size(); ++i) {
-         kill(JOBS.get(i));
+      // kill takes jobs out of JOBS, sometimes others of the same family too
+      for (jobData job : new ArrayList<jobData>(JOBS)) {
+         if (JOBS.contains(job))
+            kill(job);
       }
    }
    
@@ -1736,7 +1767,7 @@ public class jobMonitor {
       // trip per recording and nothing else, so holding the single MaxJobs slot for the many
       // minutes a first run takes would stall every queued decrypt, encode and remux.
       String[] a = {"atomic", "autotune", "javametadata", "metadata", "push", "remote",
-            "skipfetch", "slingbox"};
+            "skipfetch", "slingbox", "tivopush"};
       for (int i=0; i<a.length; ++i) {
          if (job.type.equals(a[i]))
             active = false;

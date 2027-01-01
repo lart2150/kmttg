@@ -21,9 +21,10 @@ package com.tivo.kmttg.gui;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.io.File;
-//import java.util.ArrayList;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Hashtable;
+import java.util.List;
 import java.util.Stack;
 
 import java.awt.event.ActionEvent;
@@ -40,6 +41,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.TableColumnModel;
 
 import com.tivo.kmttg.gui.dialog.freeSpace;
+import com.tivo.kmttg.gui.dialog.pushToTivo;
 import com.tivo.kmttg.gui.remote.util;
 import com.tivo.kmttg.gui.table.TableUtil;
 import com.tivo.kmttg.gui.table.nplTable;
@@ -122,6 +124,17 @@ public class tivoTab {
             row.add(util.space(20));
             row.add(atomic);
          }
+
+         // Push to TiVo button
+         JButton push = new JButton("Push to TiVo...");
+         push.setToolTipText(config.gui.getToolTip("push_to_tivo"));
+         push.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+               pushCB();
+            }
+         });
+         row.add(util.space(20));
+         row.add(push);
 
          // pyTivo stream button
          /*if ( config.rpcEnabled() && file.isFile(config.pyTivo_config) ) {
@@ -400,6 +413,20 @@ public class tivoTab {
             }
          }
       }
+   }
+
+   // FILES mode push button callback
+   // Copy selected FILES entries to a TiVo
+   private void pushCB() {
+      debug.print("");
+      List<File> files = new ArrayList<File>();
+      for (int row : nplTab.GetSelectedRows())
+         files.add(new File(nplTab.NowPlayingGetSelectionFile(row)));
+      if (files.isEmpty()) {
+         log.error("Select the video files to push in the table first");
+         return;
+      }
+      pushToTivo.show(config.gui.getFrame(), files);
    }
 
    // FILES mode pyTivo stream button callback
