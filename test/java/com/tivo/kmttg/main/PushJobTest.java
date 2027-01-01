@@ -43,6 +43,14 @@ class PushJobTest {
       assertEquals("Roamio", jobMonitor.JOBS.get(1).tivoName);
    }
 
+   @Test void closingKmttgKillsEveryJob() {
+      push("Bolt");
+      push("Roamio");
+      push("Mini");
+      jobMonitor.killRunning();
+      assertTrue(jobMonitor.JOBS.isEmpty());
+   }
+
    @Test void aPushDoesNotWaitForEncodingJobs() {
       assertFalse(jobMonitor.isActiveJob(push("Bolt")));
    }

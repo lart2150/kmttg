@@ -15,7 +15,8 @@ import com.tivo.kmttg.rpc.ReplayRemote;
 class IdSearchTest {
    /** Answers like the TiVo, including its habit of ignoring an episode number that does not exist. */
    static class FakeTivo extends ReplayRemote {
-      final List<String> collections = new ArrayList<>(), similar = new ArrayList<>(), onBox = new ArrayList<>(), contents = new ArrayList<>();
+      final List<String> collections = new ArrayList<>(), similar = new ArrayList<>(), onBox = new ArrayList<>(), contents = new ArrayList<>(),
+         foreign = new ArrayList<>();
       int contentSearches = 0;
 
       FakeTivo() throws Exception {
@@ -65,6 +66,8 @@ class IdSearchTest {
                List<JSONObject> all = new ArrayList<>(), hit = new ArrayList<>();
                for (String s : contents) {
                   JSONObject j = new JSONObject(s);
+                  if (q.has("bodyId") && foreign.contains(j.getString("collectionId")))
+                     continue;
                   if (q.has("contentId")) {
                      if (q.getJSONArray("contentId").toString().contains("\"" + j.getString("contentId") + "\""))
                         all.add(j);
@@ -254,6 +257,19 @@ class IdSearchTest {
       t.collection("tivo:cl.5", "series", "Canada Bakes", 0);
       t.episode("tivo:cl.5", "tivo:ct.6", 4, 2, "Think Outside the Bar", "2023-08-12");
       assertEquals("EP0000000005-0000000006", lookup(t, "Canada Bakes - s04e02 - Other 2023-08-12.mp4").programs.get(0).programId);
+   }
+
+   @Test void listsTheEpisodesOfAShowOutsideTheRegion() throws Exception {
+      FakeTivo t = new FakeTivo();
+      t.collection("tivo:cl.5", "series", "Canada Bakes", 0);
+      t.foreign.add("tivo:cl.5");
+      t.episode("tivo:cl.5", "tivo:ct.6", 4, 2, "Think Outside the Bar", "2023-08-12");
+      IdSearch.Result r = lookup(t, "Canada Bakes - s09e09.mp4");
+      assertTrue(r.programs.isEmpty());
+      // The dialog makes a new search for each question
+      assertEquals(1, new IdSearch(t, () -> false).programs(r.titles.get(0), 4).size());
+      assertEquals(1, new IdSearch(t, () -> false).programs(r.titles.get(0), -1).size());
+      assertTrue(new IdSearch(t, () -> false).programs(r.titles.get(0), 3).isEmpty());
    }
 
    @Test void readsEveryPageOfASeason() throws Exception {

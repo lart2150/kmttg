@@ -19,6 +19,8 @@
 package com.tivo.kmttg.push;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -41,10 +43,10 @@ public class MediaPlan {
    private static final Pattern ROTATION = Pattern.compile("(?i)^\\s*display ?matrix: rotation of (-?\\d+(?:\\.\\d+)?) degrees");
    private static final int AUDIO_RATE = 448;
    private static final double MAX_FPS = 61;   // a TiVo does 60, with some room for odd numbers
-   // kbit/s of the whole file. A Mini gets no more than about 35000 from a Bolt: 30000 was smooth, 35000 stuttered after 15 s.
-   static final int MINI_RATE = 30000;
    private static final Pattern DURATION = Pattern.compile("^\\s*Duration: (\\d+):(\\d+):(\\d+(?:\\.\\d+)?)");
    private static final List<String> AUDIO = Arrays.asList("ac3", "aac", "aac_latm", "mp2", "mp3");
+   // What else a transport stream can hold, which a Bolt and a Mini play silent or not at all
+   private static final List<String> TEST_AUDIO = Arrays.asList("eac3", "dts"), TEST_VIDEO = Arrays.asList("h264", "hevc", "mpeg2video", "mpeg1video", "vc1");
 
    public double duration = 0;
    public int width = 0, height = 0;
@@ -55,7 +57,8 @@ public class MediaPlan {
    private boolean rotated = false;    // stands on its side in the file, which a transport stream cannot say
    private int totalRate = 0;          // kbit/s of the whole file, 0 if unknown
    private double fps = 0;
-   private final List<Integer> audioRates = new ArrayList<Integer>();
+   private H264Header header = null;   // null if unknown
+   private final List<Integer> audioRates = new ArrayList<Integer>();      // kbit/s, 0 if unknown and possibly very high
    private final List<Integer> audioStreams = new ArrayList<Integer>();
    private final List<String> audioCodecs = new ArrayList<String>();
    private final Map<String,Double> timeBases = new HashMap<String,Double>();
@@ -87,7 +90,9 @@ public class MediaPlan {
             p.audioStreams.add(stream);
             p.audioCodecs.add(codec);
             Matcher rate = RATE.matcher(rest);
-            p.audioRates.add(rate.find() ? Integer.parseInt(rate.group(1)) : 640);
+            // Lossless DTS-HD has no fixed rate, and ffmpeg gives none
+            boolean open = codec.equals("dts") && rest.contains("DTS-HD");
+            p.audioRates.add(! open && rate.find() ? Integer.parseInt(rate.group(1)) : codec.equals("dts") ? 0 : 640);
          } else if (p.videoStream < 0 && ! rest.contains("(attached pic)")) {
             Matcher size = SIZE.matcher(rest);
             if (! size.find())
@@ -113,32 +118,103 @@ public class MediaPlan {
       return "hevc".equals(videoCodec);
    }
 
-   /** Whether it would stutter on a Mini. The TiVo itself was smooth up to 40000. */
-   public boolean isTooFastForMini() {
-      return totalRate > MINI_RATE;
+   public boolean isH264() {
+      return "h264".equals(videoCodec);
    }
 
-   /** @param keepHevc true if it is only watched on the TiVo itself: a Mini shows HEVC as black, and stutters at a high bitrate */
-   public boolean copiesVideo(boolean keepHevc) {
-      if (! keepHevc && isTooFastForMini())
-         return false;
-      if (rotated || fps > MAX_FPS)
-         return false;
-      if (isHevc())
-         return keepHevc && (plain420 || deep420);
-      return ("h264".equals(videoCodec) || "mpeg2video".equals(videoCodec)) && plain420 && width <= 1920 && height <= 1088;
+   /** Lists the video itself, for {@link #readHeader}. Only for H.264. */
+   public List<String> headerCommand(String ffmpeg, File in) {
+      return H264Header.command(ffmpeg, in, videoStream);
    }
 
-   public boolean copiesAudio() {
-      return AUDIO.containsAll(audioCodecs);
+   /** @return false if it has no header, or a damaged one */
+   public boolean readHeader(InputStream in) throws IOException {
+      header = H264Header.read(in);
+      return header != null;
+   }
+
+   public boolean copiesVideo(Compatibility target) {
+      return whyConverted(target) == null;
+   }
+
+   /** What these TiVos cannot play about the video, or null if it can be copied as it is. */
+   public String whyConverted(Compatibility target) {
+      if (target == Compatibility.EVERYTHING)
+         return TEST_VIDEO.contains(videoCodec) ? null : "a copy cannot hold " + videoCodec;
+      if (rotated)
+         return "it is stored on its side";
+      if (fps > MAX_FPS)
+         return "it has more than 60 frames per second";
+      if (isHevc()) {
+         if (! target.hevc)
+            return "it is HEVC (H.265)";
+         if (! plain420 && ! deep420)
+            return "its colors are not 4:2:0 with 8 or 10 bits";
+         if (width > Compatibility.HEVC_WIDTH || height > Compatibility.HEVC_HEIGHT)
+            return "it is larger than " + Compatibility.HEVC_WIDTH + "x" + Compatibility.HEVC_HEIGHT;
+      } else {
+         if (! isH264() && ! "mpeg2video".equals(videoCodec))
+            return "it is " + videoCodec;
+         if (! plain420)
+            return "its colors are not 4:2:0 with 8 bits";
+         int most = isH264() ? target.height : 1088;
+         if (width > Compatibility.WIDTH || height > most)
+            return "it is larger than " + Compatibility.WIDTH + "x" + most;
+      }
+      if (isH264() && header != null) {
+         if (header.level > 51)
+            return "it is H.264 level " + header.level / 10.0;
+         if (header.constraintSet5)
+            return "it is H.264 with constraint_set5_flag";
+         if (target.referenceBlocks > 0 && (long)header.referenceFrames * header.macroblocks > target.referenceBlocks)
+            return "it has " + header.referenceFrames + " reference frames";
+      }
+      if (isTooFast(target, width, height, fps))
+         return "it has more than " + (int)(target.blockRate / blocks(width, height)) + " frames per second at this size";
+      if (totalRate > target.rate)
+         return "it has more than " + target.rate / 1000 + " Mbit/s";
+      return null;
+   }
+
+   private static int blocks(int width, int height) {
+      return Math.max(1, (width + 15) / 16 * ((height + 15) / 16));
+   }
+
+   private static boolean isTooFast(Compatibility target, int width, int height, double fps) {
+      return target.blockRate > 0 && blocks(width, height) * fps > target.blockRate;
+   }
+
+   /** The frames per second of converted video: every second or fourth one if there are too many. 0 if unknown. */
+   double newFps(Compatibility target, Encoder wanted) {
+      double f = fps <= MAX_FPS ? fps : isWhole(fps) ? 60 : 60000 / 1001.;
+      double shrink = encoder(target, wanted).hevc ? Math.min(1, Math.min(3840. / width, 2160. / height)) : Math.min(1, Math.min(1920. / width, 1080. / height));
+      while (isTooFast(target, (int)(width * shrink), (int)(height * shrink), f))
+         f /= 2;
+      return f;
+   }
+
+   private static boolean isWhole(double fps) {
+      return Math.abs(fps - Math.rint(fps)) <= 0.01;
+   }
+
+   boolean copiesAudio(Compatibility target) {
+      for (String codec : audioCodecs) {
+         if (! copiesAudio(target, codec))
+            return false;
+      }
+      return true;
+   }
+
+   private static boolean copiesAudio(Compatibility target, String codec) {
+      return AUDIO.contains(codec) || target == Compatibility.EVERYTHING && TEST_AUDIO.contains(codec);
    }
 
    /**
     * The encoder that is really used: one for HEVC only if that can be watched.
     * @param wanted what the user chose
     */
-   static Encoder encoder(boolean keepHevc, Encoder wanted) {
-      return keepHevc ? wanted : wanted.h264();
+   static Encoder encoder(Compatibility target, Encoder wanted) {
+      return target.hevc ? wanted : wanted.h264();
    }
 
    /**
@@ -146,18 +222,20 @@ public class MediaPlan {
     * no more than the original can need. A better quality needs a higher limit
     * to show, and HEVC gets by with less.
     */
-   int videoRate(boolean keepHevc, Encoder wanted, int quality) {
-      Encoder e = encoder(keepHevc, wanted);
+   int videoRate(Compatibility target, Encoder wanted, int quality) {
+      Encoder e = encoder(target, wanted);
       double rate = height >= 1000 || width >= 1900 ? 8000 : height >= 700 ? 5000 : 3000;
       if (e.hevc && (width > 1920 || height > 1088))
          rate = 24000;
-      if (fps > 31)
+      if (newFps(target, wanted) > 31)
          rate = rate * 5 / 4;
       if (totalRate > 0)
          rate = Math.max(2000, Math.min(rate, totalRate * 2.5));
       if (e.hevc)
          rate = rate * 3 / 4;
-      return (int)Math.max(500, Math.min(40000, rate * Math.pow(2, (Encoder.DEFAULT_QUALITY - quality) / 6.0)));
+      // What is made has to be within the limit too, with its sound
+      double most = target.rate > 0 ? Math.min(40000, target.rate * 0.9) : 40000;
+      return (int)Math.max(500, Math.min(most, rate * Math.pow(2, (Encoder.DEFAULT_QUALITY - quality) / 6.0)));
    }
 
    /**
@@ -165,13 +243,20 @@ public class MediaPlan {
     * copied. The TiVo must know the size before ffmpeg is done, so the rate is
     * capped and this is what it can reach. {@link #duration} has to be right.
     */
-   public long sizeLimit(boolean keepHevc, Encoder wanted, int quality) {
-      if (copiesVideo(keepHevc))
+   public long sizeLimit(Compatibility target, Encoder wanted, int quality) {
+      if (copiesVideo(target))
          return 0;
       double audio = 0;
-      for (int i = 0; i < audioCodecs.size(); ++i)
-         audio += (AUDIO.contains(audioCodecs.get(i)) ? audioRates.get(i) : AUDIO_RATE) * 1.12;
-      return limit(videoRate(keepHevc, wanted, quality), audio, duration);
+      boolean open = false;
+      for (int i = 0; i < audioCodecs.size(); ++i) {
+         int rate = copiesAudio(target, audioCodecs.get(i)) ? audioRates.get(i) : AUDIO_RATE;
+         open |= rate == 0;
+         audio += rate * 1.12;
+      }
+      // All of those together cannot take more than the whole file does
+      if (open)
+         audio += Math.max(1536, totalRate) * 1.12;
+      return limit(videoRate(target, wanted, quality), audio, duration);
    }
 
    // With room for the transport stream, which takes 8 percent in the ffmpeg that comes with kmttg, and for the two seconds that an encoder can be ahead of the rate
@@ -226,25 +311,26 @@ public class MediaPlan {
    }
 
    /** ffmpeg from this file to a transport stream on stdout. Only video and audio go along: the TiVo stumbles over the private stream in recordings of its own. */
-   public List<String> command(String ffmpeg, File in, boolean keepHevc, Encoder wanted, int quality) {
+   public List<String> command(String ffmpeg, File in, Compatibility target, Encoder wanted, int quality) {
       List<String> c = input(ffmpeg, in);
-      if (copiesVideo(keepHevc)) {
+      if (copiesVideo(target)) {
          // The rate drops and changes nothing in a copy. It makes an old ffmpeg write a clock (PCR) every 2 pictures instead of only
          // at keyframes. A TiVo takes more than 1 s without one for a break: it then lists the video too long, and resumes too early.
          c.addAll(Arrays.asList("-c:v", "copy", "-r", "20"));
       } else {
-         Encoder e = encoder(keepHevc, wanted);
-         c.addAll(e.options(quality, videoRate(keepHevc, wanted, quality), Math.min(fps, 60)));
+         Encoder e = encoder(target, wanted);
+         c.addAll(e.options(quality, videoRate(target, wanted, quality), newFps(target, wanted)));
          // Never larger. The ffmpeg that comes with kmttg lacks scale's force_divisible_by.
          String shrink = e.hevc ? "min(1\\,min(3840/iw\\,2160/ih))" : "min(1\\,min(1920/iw\\,1080/ih))";
-         // 119.88 becomes 59.94
-         String slow = fps <= MAX_FPS ? "" : Math.abs(fps - Math.rint(fps)) > 0.01 ? "fps=60000/1001," : "fps=60,";
+         // 119.88 becomes 59.94, or 29.97. ffmpeg -i rounds them, so these are written exactly.
+         double f = newFps(target, wanted);
+         String slow = f == fps ? "" : isWhole(f) ? "fps=" + Math.round(f) + "," : "fps=" + Math.round(f * 1001) + "/1001,";
          // Only touches frames that are marked as interlaced: the new video is progressive, so the lines would stay visible
          c.addAll(Arrays.asList("-vf", "yadif=0:-1:1," + slow + "scale=trunc(iw*" + shrink + "/2)*2:trunc(ih*" + shrink + "/2)*2"));
       }
       for (int i = 0; i < audioCodecs.size(); ++i) {
-         c.addAll(Arrays.asList("-c:a:" + i, AUDIO.contains(audioCodecs.get(i)) ? "copy" : "ac3"));
-         if (! AUDIO.contains(audioCodecs.get(i)))
+         c.addAll(Arrays.asList("-c:a:" + i, copiesAudio(target, audioCodecs.get(i)) ? "copy" : "ac3"));
+         if (! copiesAudio(target, audioCodecs.get(i)))
             // AC-3 has no 96 kHz, and the ffmpeg that comes with kmttg does not change that by itself
             c.addAll(Arrays.asList("-b:a:" + i, AUDIO_RATE + "k", "-ar:a:" + i, "48000"));
       }

@@ -54,6 +54,7 @@ import com.tivo.kmttg.gui.swing.SwingUtil;
 import com.tivo.kmttg.main.config;
 import com.tivo.kmttg.main.jobData;
 import com.tivo.kmttg.main.jobMonitor;
+import com.tivo.kmttg.push.Compatibility;
 import com.tivo.kmttg.push.Encoder;
 import com.tivo.kmttg.push.EncoderCheck;
 import com.tivo.kmttg.push.IdSearch;
@@ -94,12 +95,13 @@ public class pushToTivo {
    private DefaultListModel<Object> programs = null;
    private JList<Object> list = null;
    private JLabel status = null;
-   private JCheckBox save = null, hevc = null;
+   private JCheckBox save = null;
+   private JComboBox<Compatibility> compatibility = null;
    private JComboBox<Encoder> encoder = null;
    private JSpinner quality = null;
    private Encoder wanted = config.push_encoder;   // the last choice, also when it is not in the list now
    private List<Encoder> encoders = null;          // the ones that work, null until that is known
-   private final JLabel captions = new JLabel(" ");
+   private final JLabel captions = new JLabel(" "), warning = new JLabel(" ");
    private JButton push = null;
    private boolean filling = false;
 
@@ -174,10 +176,15 @@ public class pushToTivo {
       save = new JCheckBox("Save the choice in a .txt file next to the video");
       save.setToolTipText("The next push of this file then needs no search");
       save.setSelected(info.metaFile == null);
-      hevc = new JCheckBox("Only watched on this TiVo, not on a Mini: HEVC (H.265) and over 30 Mbit/s are fine");
-      hevc.setToolTipText("<html>A Mini shows HEVC as a black picture and stutters above 30 Mbit/s. Unless this is<br>"
-         + "checked, such video is converted, and nothing is converted to HEVC.</html>");
-      hevc.addActionListener(e -> fillEncoders());
+      compatibility = new JComboBox<Compatibility>(Compatibility.values());
+      compatibility.setSelectedItem(config.push_compatibility);
+      compatibility.setToolTipText(pushSettings.COMPATIBILITY_TIP);
+      warning.setForeground(Color.RED);
+      compatibility.addActionListener(e -> {
+         fillEncoders();
+         warning.setText(pushSettings.warning(target()));
+      });
+      warning.setText(pushSettings.warning(target()));
       encoder = new JComboBox<Encoder>();
       encoder.setPrototypeDisplayValue(Encoder.X265);   // the longest
       encoder.setToolTipText("The ones that work on this computer. NVIDIA, Intel and AMD use the graphics hardware, which is faster.");
@@ -221,7 +228,9 @@ public class pushToTivo {
          p.add(new JLabel("Which is it?"), "top");
          p.add(scroll, "grow, push");
          p.add(save, "skip 1");
-         p.add(hevc, "skip 1");
+         p.add(new JLabel("Compatibility"));
+         p.add(compatibility, "growx 0");
+         p.add(warning, "skip 1");
          row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
          row.add(encoder);
          row.add(new JLabel("   Quality "));
@@ -229,7 +238,7 @@ public class pushToTivo {
          row.add(new JLabel("   Lower looks better and takes more space"));
          p.add(new JLabel("If converted"));
          p.add(row);
-         p.add(new JLabel("Only for video that the TiVo or a Mini cannot play, other video is copied as it is. 20 is good for most."), "skip 1");
+         p.add(new JLabel("Only for video that these TiVos cannot play, other video is copied as it is. 20 is good for most."), "skip 1");
          p.add(captions, "skip 1");
       } else {
          p.add(new JLabel("A .TiVo file has its own show details. It only plays on TiVos with the same media access key."), "span");
@@ -264,11 +273,15 @@ public class pushToTivo {
       captions.setText(e != null && e.losesCaptions() ? "Converted video will have no closed captions. The CPU encoders keep them." : " ");
    }
 
+   private Compatibility target() {
+      return (Compatibility)compatibility.getSelectedItem();
+   }
+
    /** HEVC can only be chosen if it can be watched. */
    private void fillEncoders() {
       List<Encoder> found = new ArrayList<Encoder>();
       for (Encoder e : encoders != null ? encoders : Arrays.asList(Encoder.X264, wanted.h264(), wanted)) {
-         if ((hevc.isSelected() || ! e.hevc) && ! found.contains(e))
+         if ((target().hevc || ! e.hevc) && ! found.contains(e))
             found.add(e);
       }
       filling = true;
@@ -432,11 +445,7 @@ public class pushToTivo {
          status.setText("The season has to be a number, or empty.");
          return;
       }
-      ask("Getting the list ...", s -> {
-         if (t.movie || n.isEmpty())
-            return s.firstPrograms(java.util.Collections.singletonList(t));
-         return s.findSeason(t, Integer.parseInt(n));
-      }, found -> {
+      ask("Getting the list ...", s -> s.programs(t, t.movie || n.isEmpty() ? -1 : Integer.parseInt(n)), found -> {
          fillPrograms(found);
          if (found.isEmpty())
             status.setText(n.isEmpty() ? "The TiVo has no episodes of this." : "The TiVo has no season " + n + " of this.");
@@ -493,7 +502,7 @@ public class pushToTivo {
       job.name         = "kmttg";
       job.videoFile    = video.getPath();
       job.pushInfo     = v;
-      job.pushKeepHevc = hevc.isSelected();
+      job.pushCompatibility = target();
       if (! isTivo) {
          job.pushEncoder = (Encoder)encoder.getSelectedItem();
          job.pushQuality = (Integer)quality.getValue();

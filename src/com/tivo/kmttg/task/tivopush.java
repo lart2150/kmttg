@@ -21,6 +21,7 @@ package com.tivo.kmttg.task;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Serializable;
 import java.net.InetAddress;
@@ -50,7 +51,7 @@ import com.tivo.kmttg.util.log;
 /**
  * Copy a video file to a TiVo. kmttg acts as a TiVo that has the video as a
  * recording and tells the real one to copy it. Uses job.videoFile,
- * job.tivoName (the one to copy to), job.pushInfo, job.pushKeepHevc,
+ * job.tivoName (the one to copy to), job.pushInfo, job.pushCompatibility,
  * job.pushEncoder and job.pushQuality.
  */
 public class tivopush extends baseTask implements Serializable {
@@ -200,21 +201,19 @@ public class tivopush extends baseTask implements Serializable {
          boolean measured = plan.duration <= 0;
          if (measured)
             findDuration(plan, source);
-         if (! job.pushKeepHevc && plan.isHevc())
-            log.warn("Converting HEVC video, as a TiVo Mini cannot play it");
-         else if (! job.pushKeepHevc && plan.isTooFastForMini())
-            log.warn("Converting video of more than 30 Mbit/s, as it stutters on a TiVo Mini");
+         String why = plan.whyConverted(job.pushCompatibility);
          List<String> fallback = null;
          long limit = 0;
-         if (! plan.copiesVideo(job.pushKeepHevc)) {
+         if (why != null) {
             if (! measured)
                findDuration(plan, source);
-            limit = plan.sizeLimit(job.pushKeepHevc, job.pushEncoder, job.pushQuality);
+            limit = plan.sizeLimit(job.pushCompatibility, job.pushEncoder, job.pushQuality);
             if (! job.pushEncoder.isSoftware())
-               fallback = plan.command(config.ffmpeg, source, job.pushKeepHevc, job.pushEncoder.software(), job.pushQuality);
-            log.warn(String.format("The video has to be converted. The copy will take %.2f GB.", limit / Math.pow(2, 30)));
+               fallback = plan.command(config.ffmpeg, source, job.pushCompatibility, job.pushEncoder.software(), job.pushQuality);
+            log.warn(String.format("The video has to be converted for '%s': %s. The copy will take %.2f GB.",
+               job.pushCompatibility, why, limit / Math.pow(2, 30)));
          }
-         List<String> command = plan.command(config.ffmpeg, source, job.pushKeepHevc, job.pushEncoder, job.pushQuality);
+         List<String> command = plan.command(config.ffmpeg, source, job.pushCompatibility, job.pushEncoder, job.pushQuality);
          log.print(String.join(" ", command));
          transcode = new Transcode(command, plan.duration, limit, fallback);
          if (transcode.getSize() == 0) {
@@ -293,7 +292,27 @@ public class tivopush extends baseTask implements Serializable {
       MediaPlan plan = MediaPlan.parse(lines);
       if (! plan.hasVideo())
          throw new IOException("no video found in " + source);
+      if (plan.isH264())
+         readHeader(plan, source);
       return plan;
+   }
+
+   private void readHeader(MediaPlan plan, File source) throws Exception {
+      Process p = new ProcessBuilder(plan.headerCommand(config.ffmpeg, source)).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+      examining = p;
+      try (InputStream in = p.getInputStream()) {
+         p.getOutputStream().close();
+         if (! plan.readHeader(in) && ! killed)
+            log.warn("The H.264 header was not found, so some things that a TiVo cannot play are not noticed");
+      } catch (IOException e) {
+         if (! killed)
+            throw e;
+      } finally {
+         examining = null;
+         p.destroy();
+      }
+      if (killed)
+         throw new InterruptedException();
    }
 
    // The size that the TiVo is told depends on it, so what the file says about itself is not good enough

@@ -36,6 +36,7 @@ import com.tivo.kmttg.gui.table.spTable;
 import com.tivo.kmttg.gui.table.streamTable;
 import com.tivo.kmttg.gui.table.thumbsTable;
 import com.tivo.kmttg.gui.table.todoTable;
+import com.tivo.kmttg.push.Compatibility;
 import com.tivo.kmttg.push.Encoder;
 import com.tivo.kmttg.push.VideoInfo;
 import com.tivo.kmttg.task.NowPlaying;
@@ -174,7 +175,7 @@ public class jobData implements Serializable, Cloneable {
 
    // tivopush related
    public VideoInfo pushInfo = null;
-   public Boolean pushKeepHevc = false;
+   public Compatibility pushCompatibility = Compatibility.MINI;
    public Encoder pushEncoder = Encoder.X264;
    public int pushQuality = Encoder.DEFAULT_QUALITY;
 

@@ -26,6 +26,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.Hashtable;
 import java.util.List;
@@ -1749,8 +1750,10 @@ public class jobMonitor {
    
    // Kill all running jobs - called on program exit
    public static void killRunning() {
-      for (int i=0; i<JOBS.size(); ++i) {
-         kill(JOBS.get(i));
+      // kill takes jobs out of JOBS, sometimes others of the same family too
+      for (jobData job : new ArrayList<jobData>(JOBS)) {
+         if (JOBS.contains(job))
+            kill(job);
       }
    }
    

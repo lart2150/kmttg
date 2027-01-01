@@ -392,6 +392,23 @@ public class IdSearch {
       return new ArrayList<Program>(found.values());
    }
 
+   /**
+    * What a title of a {@link Result} holds, for the user to choose from. The
+    * title can come from the wider search, so this also looks outside of the
+    * TiVo's region if there is nothing in it.
+    * @param season -1 for the first programs of any season
+    */
+   public List<Program> programs(Title title, int season) throws JSONException {
+      everywhere = false;
+      List<Program> list = season < 0 ? firstPrograms(Collections.singletonList(title)) : findSeason(title, season);
+      if (list.isEmpty() && ! cancelled.getAsBoolean()) {
+         everywhere = true;
+         list = season < 0 ? firstPrograms(Collections.singletonList(title)) : findSeason(title, season);
+         everywhere = false;
+      }
+      return list;
+   }
+
    /** All episodes of one season. */
    public List<Program> findSeason(Title title, int season) throws JSONException {
       List<Title> titles = Collections.singletonList(title);

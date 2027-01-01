@@ -14,7 +14,6 @@ import java.util.Arrays;
 
 import javax.swing.AbstractButton;
 import javax.swing.JButton;
-import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JList;
@@ -26,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.tivo.kmttg.gui.swing.SwingTest;
 import com.tivo.kmttg.main.config;
+import com.tivo.kmttg.push.Compatibility;
 import com.tivo.kmttg.push.Encoder;
 import com.tivo.kmttg.push.IdSearch;
 import com.tivo.kmttg.push.VideoInfo;
@@ -115,24 +115,27 @@ class PushToTivoTest {
       });
    }
 
-   @Test void hevcIsOnlyOfferedWithTheCheckBox() throws Exception {
+   @Test void hevcIsOnlyOfferedIfTheTivosPlayIt() throws Exception {
       Encoder before = config.push_encoder;
+      Compatibility target = config.push_compatibility;
       try {
          SwingTest.run(() -> {
             config.push_encoder = Encoder.AMF_HEVC;
+            config.push_compatibility = Compatibility.MINI;
             pushToTivo d = new pushToTivo(dir.resolve("Father Brown - s08e09 - X 2020-01-16.mkv").toFile(), Arrays.asList("Bolt"));
             dialog = d.create(null);
-            JCheckBox hevc = find(dialog.getContentPane(), JCheckBox.class, "HEVC");
+            JComboBox<?> compatibility = find(dialog.getContentPane(), JComboBox.class, "Mini");
+            assertSame(Compatibility.MINI, compatibility.getSelectedItem());
             JComboBox<?> list = find(dialog.getContentPane(), JComboBox.class, "H.264");
             assertSame(Encoder.AMF_H264, list.getSelectedItem(), "the same make as last time, but for a Mini too");
             d.showEncoders(Arrays.asList(Encoder.X264, Encoder.AMF_H264, Encoder.X265, Encoder.AMF_HEVC));
             assertEquals(2, list.getItemCount());
             assertSame(Encoder.AMF_H264, list.getSelectedItem());
-            hevc.doClick();
+            compatibility.setSelectedItem(Compatibility.BOLT);
             assertEquals(4, list.getItemCount());
             assertSame(Encoder.AMF_HEVC, list.getSelectedItem());
             list.setSelectedItem(Encoder.X265);
-            hevc.doClick();
+            compatibility.setSelectedItem(Compatibility.MINI);
             assertEquals(2, list.getItemCount());
             assertSame(Encoder.X264, list.getSelectedItem());
             d.showEncoders(Arrays.asList(Encoder.X264));
@@ -140,6 +143,7 @@ class PushToTivoTest {
          });
       } finally {
          config.push_encoder = before;
+         config.push_compatibility = target;
       }
    }
 
