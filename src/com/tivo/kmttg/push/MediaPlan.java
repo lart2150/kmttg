@@ -229,7 +229,9 @@ public class MediaPlan {
    public List<String> command(String ffmpeg, File in, boolean keepHevc, Encoder wanted, int quality) {
       List<String> c = input(ffmpeg, in);
       if (copiesVideo(keepHevc)) {
-         c.addAll(Arrays.asList("-c:v", "copy"));
+         // The rate drops and changes nothing in a copy. It makes an old ffmpeg write a clock (PCR) every 2 pictures instead of only
+         // at keyframes. A TiVo takes more than 1 s without one for a break: it then lists the video too long, and resumes too early.
+         c.addAll(Arrays.asList("-c:v", "copy", "-r", "20"));
       } else {
          Encoder e = encoder(keepHevc, wanted);
          c.addAll(e.options(quality, videoRate(keepHevc, wanted, quality), Math.min(fps, 60)));

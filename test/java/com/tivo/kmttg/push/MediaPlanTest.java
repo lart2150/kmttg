@@ -84,7 +84,7 @@ class MediaPlanTest {
          "  Stream #0:2: Audio: eac3, 48000 Hz", "  Stream #0:3: Audio: ac3, 48000 Hz", "  Stream #0:4: Subtitle: subrip"));
       List<String> c = p.command("ffmpeg", new File("in.mkv"), false, Encoder.X264, 20);
       String s = String.join(" ", c);
-      assertTrue(s.contains("-map 0:1 -map 0:2 -map 0:3 -c:v copy -c:a:0 ac3 -b:a:0 448k -ar:a:0 48000 -c:a:1 copy -f mpegts pipe:1"), s);
+      assertTrue(s.contains("-map 0:1 -map 0:2 -map 0:3 -c:v copy -r 20 -c:a:0 ac3 -b:a:0 448k -ar:a:0 48000 -c:a:1 copy -f mpegts pipe:1"), s);
    }
 
    @Test void onlyConvertedVideoHasALimit() {
@@ -166,6 +166,14 @@ class MediaPlanTest {
       assertTrue(s.endsWith("-map 0:0 -c copy -f framecrc pipe:1"), s);
       p.setDuration(100, 100 * 1000 * 125);
       assertEquals(2500, p.videoRate(false, Encoder.X264, 20), "2.5 times the original");
+   }
+
+   @Test void aCopyGetsAClockOftenEnough() {
+      MediaPlan p = plan("h264 (High), yuv420p(progressive), 1920x1080, 23.98 fps");
+      assertTrue(String.join(" ", p.command("ffmpeg", new File("in.mkv"), true, Encoder.X264, 20)).contains(" -c:v copy -r 20 "));
+      p = plan("av1 (Main), yuv420p(tv), 1920x1080, 24 fps");
+      // There it would drop pictures
+      assertFalse(p.command("ffmpeg", new File("in.mkv"), true, Encoder.X264, 20).contains("-r"));
    }
 
    @Test void noVideo() {
